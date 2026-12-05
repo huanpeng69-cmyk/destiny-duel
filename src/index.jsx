@@ -246,7 +246,7 @@ function Page() {
       <App key={`p0-${matchN}`} matchID={matchID} playerID="0" debug={false} />
       {libraryOpen && <CardLibrary onClose={() => setLibraryOpen(false)} />}
       <div className="version-badge">
-        v1 · 非官方 fan project · 卡牌数据来自 ygoprodeck.com，中文译名来自 ygocdb.com，卡面为 CSS 绘制
+        v1 · 非官方 fan project · 卡牌数据来自 ygoprodeck.com，中文译名来自 ygocdb.com，远端卡图失败时回落 CSS
       </div>
     </main>
   );

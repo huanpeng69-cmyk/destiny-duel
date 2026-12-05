@@ -1495,3 +1495,528 @@ h1 em {
   .tutorial-where,
   .tutorial-how { font-size: 12px; }
 }
+
+/* =========================================================================
+   HUD 2.0 · Obsidian Arena
+   -------------------------------------------------------------------------
+   这一段只重排既有 DOM 的视觉层级，不改变任何 move、事件、状态或交互入口。
+   目标：让棋盘像一张竞技场桌面，顶部/底部是双方状态轨，中央是战场，
+   手牌和操作集中到玩家控制台；移动端保留五槽位但减少面板噪音。
+   ========================================================================= */
+
+:root {
+  --ink: #05070d;
+  --ink-2: #0b111c;
+  --ink-3: #121c2b;
+  --surface: rgba(15, 24, 39, 0.82);
+  --surface-2: rgba(7, 12, 21, 0.88);
+  --line: #2b405d;
+  --line-soft: rgba(126, 159, 199, 0.18);
+  --gold: #e8bb58;
+  --gold-bright: #ffe4a0;
+  --gold-dim: #8e6725;
+  --mine: #58d9cd;
+  --mine-dim: #216d70;
+  --foe: #f27076;
+  --foe-dim: #823844;
+  --text: #edf2f7;
+  --text-dim: #9aacc2;
+  --text-faint: #667b96;
+  --r-sm: 7px;
+  --r: 14px;
+  --r-lg: 22px;
+  --shadow-card: 0 12px 26px rgba(0, 0, 0, 0.42), inset 0 0 0 1px rgba(255, 255, 255, 0.035);
+  --shadow-panel: 0 26px 80px rgba(0, 0, 0, 0.48), inset 0 0 60px rgba(57, 111, 153, 0.055);
+  --shadow-soft: 0 8px 20px rgba(0, 0, 0, 0.3);
+}
+
+body {
+  background:
+    radial-gradient(55% 42% at 8% 4%, rgba(37, 104, 157, 0.22), transparent 72%),
+    radial-gradient(48% 45% at 94% 15%, rgba(146, 42, 70, 0.2), transparent 70%),
+    radial-gradient(75% 72% at 50% 42%, rgba(20, 45, 72, 0.34), transparent 75%),
+    #05070d;
+}
+
+main {
+  max-width: 1320px;
+  padding: 24px 22px 42px;
+}
+
+.hero-header {
+  padding: 2px 0 14px;
+}
+.hero-header::before,
+.hero-header::after {
+  top: 38px;
+  width: 28%;
+  opacity: 0.72;
+}
+.hero-kicker {
+  color: #6f84a0;
+  font-size: 9px;
+  letter-spacing: 0.48em;
+}
+h1 {
+  margin-top: 6px;
+  color: #f2c867;
+  font-size: clamp(26px, 4vw, 38px);
+  letter-spacing: 0.16em;
+  text-shadow: 0 4px 32px rgba(232, 187, 88, 0.2);
+}
+h1 em { color: #c8d8ec; letter-spacing: 0.62em; }
+.hero-subline { margin-top: 10px; color: #7890ae; }
+.hero-subline b { color: var(--gold-bright); }
+
+.sub {
+  max-width: none;
+  margin: 0 0 12px;
+  padding: 10px 16px;
+  color: #9aabc0;
+  text-align: left;
+  background: rgba(10, 17, 29, 0.68);
+  border-color: rgba(126, 159, 199, 0.16);
+  border-radius: 12px;
+}
+
+.toolbar {
+  gap: 8px;
+  margin-bottom: 14px;
+  padding: 8px;
+  background: rgba(11, 18, 30, 0.78);
+  border-color: rgba(126, 159, 199, 0.2);
+  border-radius: 14px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
+}
+.toolbar .btn,
+.toolbar .toggle {
+  min-height: 36px;
+  padding: 8px 13px;
+  border-radius: 9px;
+}
+.toolbar .btn { background: linear-gradient(180deg, #223754, #15243a); }
+.toolbar .toggle { background: rgba(18, 30, 48, 0.78); }
+.toolbar .toggle.on::before {
+  content: '●';
+  margin-right: 6px;
+  color: var(--mine);
+  font-size: 8px;
+  vertical-align: 1px;
+}
+.toolbar .toggle:not(.on)::before {
+  content: '○';
+  margin-right: 6px;
+  color: var(--text-faint);
+  font-size: 9px;
+}
+.toolbar .toggle.catalog-toggle { margin-left: auto; }
+.toolbar-hint { color: #7890aa; }
+
+/* Arena frame */
+.board {
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid rgba(111, 151, 193, 0.32);
+  border-radius: 24px;
+  background:
+    radial-gradient(ellipse at 50% 50%, rgba(25, 65, 88, 0.16), transparent 52%),
+    linear-gradient(180deg, rgba(15, 27, 43, 0.98), rgba(5, 9, 16, 0.99));
+  box-shadow: var(--shadow-panel);
+}
+.board::after {
+  border-color: rgba(232, 187, 88, 0.16);
+  box-shadow: inset 0 0 90px rgba(25, 105, 135, 0.08);
+}
+.board::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 4%;
+  right: 4%;
+  height: 1px;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(232, 187, 88, 0.18), transparent);
+  box-shadow: 0 0 24px rgba(232, 187, 88, 0.08);
+}
+
+.board > .pane {
+  position: relative;
+  z-index: 1;
+  min-height: 66px;
+  padding: 10px 14px;
+  border-radius: 15px;
+  background: linear-gradient(100deg, rgba(10, 17, 29, 0.94), rgba(17, 29, 46, 0.82));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035), 0 8px 18px rgba(0, 0, 0, 0.18);
+}
+.board > .pane[data-slot='foe-panel'] {
+  border-color: rgba(242, 112, 118, 0.28);
+  box-shadow: inset 4px 0 0 rgba(242, 112, 118, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.035), 0 8px 18px rgba(0, 0, 0, 0.18);
+}
+.board > .pane[data-slot='my-panel'] {
+  border-color: rgba(88, 217, 205, 0.3);
+  box-shadow: inset 4px 0 0 rgba(88, 217, 205, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.035), 0 8px 18px rgba(0, 0, 0, 0.18);
+}
+.life-name { color: #aebdd0; font-size: 11px; letter-spacing: 0.14em; }
+.life-num { font-size: 26px; letter-spacing: 0.04em; }
+.life-track { height: 12px; border-color: rgba(126, 159, 199, 0.3); background: #050912; }
+.life-fill { box-shadow: 0 0 18px rgba(255, 255, 255, 0.15) inset, 0 0 12px currentColor; }
+.counts { gap: 14px; color: #8398b3; }
+.counts span::before { width: 7px; height: 7px; }
+
+/* Central battle zones */
+.field {
+  position: relative;
+  z-index: 1;
+  gap: 10px;
+  min-height: 158px;
+  padding: 22px 14px 12px;
+  border: 1px solid rgba(126, 159, 199, 0.14);
+  border-radius: 18px;
+  background:
+    linear-gradient(90deg, rgba(255, 255, 255, 0.018) 1px, transparent 1px),
+    linear-gradient(180deg, rgba(19, 39, 57, 0.38), rgba(8, 14, 23, 0.38));
+  background-size: 20% 100%, auto;
+}
+.field::before {
+  position: absolute;
+  top: 7px;
+  left: 14px;
+  color: #7289a5;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.22em;
+  pointer-events: none;
+}
+.foe-field::before { content: 'OPPONENT MONSTER ZONE  /  对手怪兽区'; color: rgba(242, 112, 118, 0.7); }
+.my-field::before { content: 'PLAYER MONSTER ZONE  /  我方怪兽区'; color: rgba(88, 217, 205, 0.72); }
+.field .card { width: min(78px, 15vw); height: calc(min(78px, 15vw) * 1.62); }
+.slot {
+  width: 94px;
+  height: 132px;
+  border-color: rgba(126, 159, 199, 0.24);
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(4, 9, 16, 0.22));
+}
+.slot-empty { color: #536985; font-size: 10px; letter-spacing: 0.18em; }
+.slot:has(.card), .slot.has-card {
+  border-color: rgba(126, 159, 199, 0.2);
+  background: radial-gradient(ellipse at 50% 62%, rgba(88, 217, 205, 0.1), transparent 72%);
+}
+.foe-field .slot:has(.card), .foe-field .slot.has-card { background: radial-gradient(ellipse at 50% 62%, rgba(242, 112, 118, 0.1), transparent 72%); }
+.stance { top: 5px; left: 5px; padding: 3px 5px; border-radius: 5px; font-size: 8px; letter-spacing: 0.04em; }
+.slot-flag { right: 5px; bottom: 5px; border-radius: 5px; color: #dce6f2; background: rgba(3, 8, 14, 0.82); }
+
+.spell-trap-row {
+  position: relative;
+  z-index: 1;
+  min-height: 42px;
+  padding: 7px 14px;
+  border-color: rgba(126, 159, 199, 0.14);
+  border-radius: 12px;
+  background: rgba(5, 11, 19, 0.46);
+}
+.spell-trap-label { color: #6f86a3; font-size: 9px; letter-spacing: 0.14em; }
+.spell-trap-slots { gap: 7px; }
+.spell-trap-slot { width: 56px; min-height: 28px; border-color: rgba(126, 159, 199, 0.22); }
+.spell-trap-slot.is-active { width: 64px; border-color: rgba(232, 187, 88, 0.5); }
+
+.statusbar {
+  position: relative;
+  z-index: 2;
+  gap: 10px;
+  min-height: 42px;
+  padding: 7px 12px;
+  border: 1px solid rgba(232, 187, 88, 0.24);
+  border-left: 3px solid var(--gold);
+  border-radius: 12px;
+  background: linear-gradient(90deg, rgba(42, 34, 20, 0.68), rgba(12, 22, 35, 0.84));
+}
+.phase { color: #aabbd0; font-size: 11px; }
+.phase.is-mine { color: var(--gold-bright); }
+.status-msg { flex: 1; color: #d8e1ec; font-size: 12px; }
+.status-hint { white-space: normal; color: #ffaaa0; border-color: rgba(242, 112, 118, 0.34); background: rgba(242, 112, 118, 0.09); }
+.status-help { flex: 0 0 auto; border-radius: 8px; }
+
+.summon-choice {
+  position: relative;
+  z-index: 4;
+  padding: 14px 16px;
+  border-color: rgba(232, 187, 88, 0.62);
+  border-radius: 15px;
+  background: linear-gradient(100deg, rgba(61, 44, 18, 0.94), rgba(17, 29, 46, 0.96));
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.28), 0 0 32px rgba(232, 187, 88, 0.1);
+}
+.summon-choice-copy strong { color: #ffe4a0; }
+.stance-btn, .stance-cancel { border-radius: 9px; background: rgba(5, 11, 19, 0.72); }
+
+.actions {
+  position: relative;
+  z-index: 2;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid rgba(126, 159, 199, 0.18);
+  border-radius: 14px;
+  background: rgba(8, 15, 25, 0.74);
+}
+.actions .btn { min-height: 38px; padding-inline: 16px; border-radius: 9px; }
+.btn-battle { background: linear-gradient(180deg, #4b4024, #292418); }
+.btn-direct { background: linear-gradient(180deg, #4b2933, #281a23); }
+.btn-end { margin-left: auto; background: linear-gradient(180deg, #243b55, #17283d); }
+
+.my-hand {
+  position: relative;
+  z-index: 2;
+  gap: 8px;
+  align-items: flex-end;
+  min-height: 136px;
+  padding: 14px 14px 10px;
+  border: 1px solid rgba(88, 217, 205, 0.22);
+  border-radius: 18px;
+  border-top-color: rgba(88, 217, 205, 0.4);
+  background: linear-gradient(180deg, rgba(13, 44, 51, 0.42), rgba(6, 14, 23, 0.72));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035), 0 10px 24px rgba(0, 0, 0, 0.18);
+}
+.my-hand::before {
+  content: 'HAND  /  手牌';
+  position: absolute;
+  top: 6px;
+  left: 14px;
+  color: rgba(88, 217, 205, 0.72);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+}
+.my-hand .card { width: 78px; height: 108px; }
+.hand-card { flex: 0 0 auto; padding: 0; border-radius: 9px; }
+.hand-card:not([aria-disabled='true']):hover { filter: drop-shadow(0 0 18px rgba(88, 217, 205, 0.26)); }
+.hand-card:not([aria-disabled='true']):hover .card { border-color: var(--mine); box-shadow: 0 0 0 1px var(--mine), 0 0 18px rgba(88, 217, 205, 0.3); }
+
+.graveyard-strip {
+  position: relative;
+  z-index: 2;
+  min-height: 40px;
+  padding: 7px 12px 4px;
+  border: 1px solid rgba(126, 159, 199, 0.14);
+  border-radius: 12px;
+  background: rgba(5, 11, 19, 0.44);
+}
+.graveyard-label { color: #849ab5; }
+
+.logpanel {
+  position: relative;
+  z-index: 1;
+  max-height: 112px;
+  border-color: rgba(126, 159, 199, 0.16);
+  border-radius: 12px;
+  background: rgba(3, 8, 14, 0.52);
+}
+.log-head { padding: 7px 12px; color: #8299b4; background: #0a1320; }
+.log-list { padding: 6px 12px 8px; font-size: 11px; }
+
+/* 小屏：五个槽位继续保留，但不再让所有辅助面板撑高页面。 */
+@media (max-width: 720px) {
+  main { padding: 14px 10px 28px; }
+  .hero-header { padding-bottom: 10px; }
+  .hero-header::before, .hero-header::after { width: 16%; }
+  .hero-kicker { letter-spacing: 0.22em; }
+  h1 { font-size: 25px; letter-spacing: 0.1em; }
+  h1 em { letter-spacing: 0.42em; }
+  .hero-subline { gap: 7px; font-size: 9px; letter-spacing: 0.12em; }
+  .hero-subline span { width: 20px; }
+  .sub { padding: 8px 10px; font-size: 10px; }
+  .toolbar { gap: 6px; overflow: auto; flex-wrap: nowrap; }
+  .toolbar .btn, .toolbar .toggle { flex: 0 0 auto; min-height: 34px; padding: 7px 10px; font-size: 11px; }
+  .toolbar .toggle.catalog-toggle { margin-left: 0; }
+  .toolbar-hint { display: none; }
+  .board { gap: 7px; padding: 9px; border-radius: 18px; }
+  .board > .pane { min-height: 55px; padding: 8px 10px; }
+  .life-num { font-size: 21px; }
+  .counts { gap: 8px; font-size: 10px; }
+  .field { min-height: 112px; gap: 4px; padding: 20px 4px 7px; border-radius: 13px; }
+  .field::before { top: 5px; left: 8px; font-size: 7px; letter-spacing: 0.12em; }
+  .slot { width: min(60px, 17vw); height: calc(min(60px, 17vw) * 1.62); border-radius: 8px; }
+  .field .card { width: min(54px, 15vw); height: calc(min(54px, 15vw) * 1.62); }
+  .card-name { font-size: 8.5px; }
+  .card-stats { font-size: 8px; padding: 2px; }
+  .card-stars { font-size: 6px; height: 8px; }
+  .stance { top: 2px; left: 2px; font-size: 7px; padding: 2px 3px; }
+  .spell-trap-row { gap: 6px; padding: 5px 8px; min-height: 34px; }
+  .spell-trap-label { max-width: 76px; overflow: hidden; text-overflow: ellipsis; }
+  .spell-trap-slot { width: 40px; min-height: 23px; }
+  .spell-trap-slot.is-active { width: 44px; }
+  .statusbar { align-items: flex-start; flex-wrap: wrap; gap: 5px 8px; padding: 8px 9px; }
+  .phase { width: 100%; }
+  .status-msg { flex: 1 1 100%; font-size: 11px; }
+  .status-hint { width: 100%; font-size: 10px; white-space: normal; }
+  .status-help { position: absolute; top: 7px; right: 8px; }
+  .actions { padding: 7px; }
+  .actions .btn { flex: 1 1 auto; min-height: 36px; padding: 7px 8px; font-size: 11px; }
+  .actions .btn-end { margin-left: 0; }
+  .summon-choice { padding: 10px; }
+  .summon-choice-actions { gap: 5px; }
+  .stance-btn, .stance-cancel { padding: 7px 8px; }
+  .my-hand { min-height: 116px; gap: 5px; padding: 13px 8px 8px; overflow-x: auto; flex-wrap: nowrap; }
+  .my-hand::before { left: 8px; font-size: 7px; }
+  .my-hand .card { width: 64px; height: 90px; }
+  .graveyard-strip { min-height: 34px; padding-inline: 8px; }
+  .logpanel { max-height: 86px; }
+}
+
+@media (max-width: 380px) {
+  main { padding-inline: 6px; }
+  .board { padding: 6px; }
+  .board > .pane { padding-inline: 7px; }
+  .life-name { font-size: 9px; letter-spacing: 0.08em; }
+  .life-num { font-size: 19px; }
+  .field { padding-inline: 2px; }
+  .slot { width: min(54px, 17vw); height: calc(min(54px, 17vw) * 1.62); }
+  .field .card { width: min(49px, 15vw); height: calc(min(49px, 15vw) * 1.62); }
+  .card-name { font-size: 7.5px; }
+  .card-stats { font-size: 7px; }
+  .spell-trap-label { max-width: 58px; }
+  .spell-trap-slot { width: 34px; }
+  .spell-trap-slot.is-active { width: 38px; }
+  .my-hand .card { width: 58px; height: 82px; }
+}
+
+/* 宽屏左右对战：双方各占半张桌面，中央竖线形成竞技场中轴。
+   960px 以下保留纵向布局，避免五槽位在小屏被挤成不可读的细条。 */
+@media (min-width: 960px) {
+  .board {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto auto auto auto auto auto auto auto auto;
+    align-items: start;
+    column-gap: 12px;
+    row-gap: 10px;
+  }
+
+  .board::before {
+    top: 8%;
+    bottom: 8%;
+    left: 50%;
+    right: auto;
+    width: 1px;
+    height: auto;
+    background: linear-gradient(180deg, transparent, rgba(232, 187, 88, 0.22), transparent);
+  }
+
+  .board > .pane[data-slot='foe-panel'] { grid-column: 1; grid-row: 1; }
+  .board > .pane[data-slot='my-panel'] { grid-column: 2; grid-row: 1; }
+  .board > .field.foe-field { grid-column: 1; grid-row: 2; }
+  .board > .field.my-field { grid-column: 2; grid-row: 2; }
+  .board > .spell-trap-foe { grid-column: 1; grid-row: 3; }
+  .board > .spell-trap-me { grid-column: 2; grid-row: 3; }
+  .board > .statusbar { grid-column: 1 / -1; grid-row: 4; }
+  .board > .summon-choice { grid-column: 1 / -1; grid-row: 5; }
+  .board > .actions { grid-column: 1 / -1; grid-row: 6; }
+  .board > .my-hand { grid-column: 1 / -1; grid-row: 7; }
+  .board > .graveyard-strip { grid-column: 1 / -1; grid-row: 8; }
+  .board > .logpanel { grid-column: 1 / -1; grid-row: 9; }
+
+  .board > .field {
+    width: 100%;
+    min-width: 0;
+    min-height: 148px;
+    padding: 22px 7px 10px;
+  }
+  .board > .field .slot {
+    width: clamp(64px, 6vw, 90px);
+    height: calc(clamp(64px, 6vw, 90px) * 1.62);
+  }
+  .board > .field .card {
+    width: min(60px, 13vw);
+    height: calc(min(60px, 13vw) * 1.62);
+  }
+  .board > .spell-trap-row { min-width: 0; }
+  .board > .spell-trap-row .spell-trap-label {
+    max-width: 132px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .board > .statusbar { min-width: 0; }
+}
+
+/* 窄屏卡牌详情：保留信息，但不再以桌面浮窗的尺寸压住整块控制台。 */
+@media (max-width: 720px) {
+  .card-inspect {
+    left: 8px !important;
+    right: 8px;
+    top: auto !important;
+    bottom: 8px;
+    width: auto;
+    max-height: 112px;
+    padding: 9px 11px;
+    border-radius: 14px;
+    background: rgba(8, 15, 26, 0.96);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.52), 0 0 0 1px rgba(232, 187, 88, 0.16);
+  }
+  .card-inspect-head { margin-bottom: 4px; }
+  .card-inspect-meta { margin-bottom: 3px; font-size: 10px; }
+  .card-inspect-text {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    margin: 0;
+    font-size: 10px;
+    line-height: 1.35;
+  }
+}
+
+/* 窄屏最后一层收口：信息条不能被压成竖排，工具栏不显示浏览器滚动条。 */
+@media (max-width: 720px) {
+  .toolbar {
+    scrollbar-width: none;
+  }
+  .toolbar::-webkit-scrollbar { display: none; }
+
+  .board > .pane {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
+    align-items: center;
+  }
+  .board > .pane .life {
+    grid-column: 1;
+    grid-row: 1 / 3;
+    width: 100%;
+    min-width: 0;
+  }
+  .board > .pane .life-name {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .board > .pane .counts {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+    align-self: end;
+  }
+  .board > .pane .foe-hand {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: end;
+    margin-left: 0;
+  }
+
+  .card-inspect {
+    max-height: 58px;
+    padding: 6px 9px;
+    border-radius: 11px;
+  }
+  .card-inspect-head { margin-bottom: 2px; }
+  .card-inspect-name { font-size: 12px; }
+  .card-inspect-meta { display: none; }
+  .card-inspect-text {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 1;
+    overflow: hidden;
+    font-size: 9px;
+    line-height: 1.3;
+  }
+}
