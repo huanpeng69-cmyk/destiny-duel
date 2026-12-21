@@ -1884,41 +1884,41 @@ h1 em { color: #c8d8ec; letter-spacing: 0.62em; }
 @media (min-width: 960px) {
   .board {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    grid-template-rows: auto auto auto auto auto auto auto auto auto;
-    align-items: start;
-    column-gap: 12px;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: repeat(12, auto);
+    align-items: stretch;
+    column-gap: 0;
     row-gap: 10px;
   }
 
   .board::before {
-    top: 8%;
-    bottom: 8%;
-    left: 50%;
-    right: auto;
-    width: 1px;
-    height: auto;
-    background: linear-gradient(180deg, transparent, rgba(232, 187, 88, 0.22), transparent);
+    top: 42%;
+    bottom: auto;
+    left: 4%;
+    right: 4%;
+    width: auto;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(232, 187, 88, 0.2), transparent);
   }
 
   .board > .pane[data-slot='foe-panel'] { grid-column: 1; grid-row: 1; }
-  .board > .pane[data-slot='my-panel'] { grid-column: 2; grid-row: 1; }
   .board > .field.foe-field { grid-column: 1; grid-row: 2; }
-  .board > .field.my-field { grid-column: 2; grid-row: 2; }
   .board > .spell-trap-foe { grid-column: 1; grid-row: 3; }
-  .board > .spell-trap-me { grid-column: 2; grid-row: 3; }
-  .board > .statusbar { grid-column: 1 / -1; grid-row: 4; }
-  .board > .summon-choice { grid-column: 1 / -1; grid-row: 5; }
-  .board > .actions { grid-column: 1 / -1; grid-row: 6; }
-  .board > .my-hand { grid-column: 1 / -1; grid-row: 7; }
-  .board > .graveyard-strip { grid-column: 1 / -1; grid-row: 8; }
-  .board > .logpanel { grid-column: 1 / -1; grid-row: 9; }
+  .board > .statusbar { grid-column: 1; grid-row: 4; }
+  .board > .summon-choice { grid-column: 1; grid-row: 5; }
+  .board > .pane[data-slot='my-panel'] { grid-column: 1; grid-row: 6; }
+  .board > .field.my-field { grid-column: 1; grid-row: 7; }
+  .board > .spell-trap-me { grid-column: 1; grid-row: 8; }
+  .board > .actions { grid-column: 1; grid-row: 9; }
+  .board > .my-hand { grid-column: 1; grid-row: 10; }
+  .board > .graveyard-strip { grid-column: 1; grid-row: 11; }
+  .board > .logpanel { grid-column: 1; grid-row: 12; }
 
   .board > .field {
     width: 100%;
     min-width: 0;
     min-height: 148px;
-    padding: 22px 7px 10px;
+    padding: 22px 14px 10px;
   }
   .board > .field .slot {
     width: clamp(64px, 6vw, 90px);
