@@ -11,6 +11,7 @@ import { Client } from 'boardgame.io/react';
 import { Local } from 'boardgame.io/multiplayer';
 import { DestinyDuel } from './game.js';
 import Board from './board.jsx';
+import { Compass, Icon } from './arena.jsx';
 import { createBotClient } from './bot.js';
 import { CARD_CATALOG, cardDescriptionForDisplay, cardNameForDisplay } from './cards.js';
 import { setSfx, sfxEnabled, ensureUnlocked } from './sfx.js';
@@ -78,10 +79,10 @@ function CardLibrary({ onClose }) {
       <section className="library-panel">
         <div className="library-head">
           <div>
-            <div className="library-kicker">YGOPRODECK CARD DATABASE</div>
-            <h2>卡牌图鉴 <span>{CARD_CATALOG.length.toLocaleString()} 张</span></h2>
+            <div className="library-kicker">CARD ARCHIVE</div>
+            <h2>卡牌图鉴 <span>对局卡池 {CARD_CATALOG.length} 张</span></h2>
           </div>
-          <button type="button" className="library-close" onClick={onClose}>关闭 ×</button>
+          <button type="button" className="library-close" aria-label="关闭图鉴" onClick={onClose}><Icon name="close" /></button>
         </div>
 
         <div className="library-tools">
@@ -103,6 +104,7 @@ function CardLibrary({ onClose }) {
                 type="button"
                 key={value}
                 className={kind === value ? 'is-on' : ''}
+                aria-pressed={kind === value}
                 onClick={() => setKind(value)}
               >
                 {label}
@@ -117,11 +119,14 @@ function CardLibrary({ onClose }) {
           <div className="library-empty">卡库加载失败，请确认开发服务器正在运行。</div>
         ) : (
           <>
-            <div className="library-result">显示 {visible.length} / {filtered.length} 张（最多展示 96 张）</div>
+            <div className="library-result" role="status">{filtered.length ? `共 ${filtered.length.toLocaleString()} 张 · 显示前 ${visible.length} 张` : '没有找到匹配的卡牌，试试其他关键词。'}</div>
             <div className="library-grid">
               {visible.map((card) => (
                 <button type="button" className="library-card" key={card.id} onClick={() => setSelected(card)}>
-                  <img src={card.imageUrlSmall || ''} alt="" loading="lazy" />
+                  <div className="library-art">
+                    <Compass />
+                    <img src={card.imageUrlSmall || ''} alt="" loading="lazy" onError={(e) => { e.currentTarget.hidden = true; }} />
+                  </div>
                   <span>{cardNameForDisplay(card)}</span>
                   {card.zhName && card.name && card.name !== card.zhName && (
                     <small className="library-en">{card.name}</small>
@@ -207,46 +212,40 @@ function Page() {
     <main onPointerDown={unlockAudio}>
       <audio ref={musicRef} src="/audio/destiny-duel.flac" loop preload="metadata" />
       <header className="hero-header">
-        <div className="hero-kicker"><span className="kicker-line" /> BEGINNER DUEL PROTOCOL <span className="kicker-line" /></div>
-        <h1><span className="title-mark">✦</span> 命运对决 <em>DESTINY DUEL</em></h1>
-        <div className="hero-subline"><span /> 光之决斗者 <b>VS</b> 暗之决斗者 <span /></div>
+        <h1><Compass /><span>命运对决<em>DESTINY DUEL</em></span></h1>
+        <span className="mode">人机对战</span>
+        <div className="toolbar">
+          <button type="button" className="toggle catalog-toggle" onClick={() => setLibraryOpen(true)} aria-label="卡牌图鉴" title="卡牌图鉴">
+            <Icon name="cards" /><span>卡牌图鉴</span>
+          </button>
+          <button type="button" popovertarget="rules" aria-label="对战规则" title="对战规则"><Icon name="book" /><span>对战规则</span></button>
+          <button type="button" className={`toggle sound ${sndOn ? 'on' : ''}`} onClick={toggleSnd}
+            aria-pressed={sndOn} aria-label="音效" title={sndOn ? '关闭音效' : '开启音效'}>
+            <Icon name={sndOn ? 'sound' : 'mute'} />
+          </button>
+          <button type="button" className={`toggle music ${musicOn ? 'on' : ''}`} onClick={() => setMusicOn((on) => !on)}
+            aria-pressed={musicOn} aria-label="背景音乐" title={musicOn ? '关闭音乐' : '开启音乐'}>
+            <Icon name={musicOn ? 'music' : 'silent'} />
+          </button>
+          <button type="button" className="btn restart" onClick={() => setMatchN((n) => n + 1)} aria-label="重新开局" title="重新开局">
+            <Icon name="restart" /><span>重新开局</span>
+          </button>
+        </div>
+        <section id="rules" popover="auto" aria-label="对战规则">
+          <button type="button" popovertarget="rules" aria-label="关闭规则"><Icon name="close" /></button>
+          <h2>对战规则</h2>
+          <p>你是光之决斗者，对手由 AI 控制。双方各有 4000 生命、5 个怪兽位。起手 5 张，每回合开始抽 1 张。</p>
+          <h3>主要阶段</h3>
+          <p>点手牌召唤怪兽或发动魔法。每回合各有 1 次通常召唤和特殊召唤。通常召唤 5–6 星怪兽需 1 只祭品，7 星以上需 2 只。点场上怪兽可切换攻守。</p>
+          <h3>战斗阶段</h3>
+          <p>双方各自的首回合不能攻击。之后点自己的攻击表示怪兽，再点对方目标。对方空场时，点自己的怪兽就能直接攻击。</p>
+          <p>生命值归零或抽牌时无牌可抽即落败。</p>
+        </section>
       </header>
-      <p className="sub">
-        新手简化版 · 生命值 4000 · 起手 5 张 · 每回合抽 1 张 · 场上 5 个位置 ·
-        每回合 1 次通常召唤（5-6 星需 1 祭品 / 7 星以上需 2 祭品） ·
-        生命值归零或卡组抽干判负
-      </p>
-      <div className="toolbar">
-        <button
-          type="button"
-          className="btn"
-          onClick={() => setMatchN((n) => n + 1)}
-        >
-          重新开局
-        </button>
-        <button
-          type="button"
-          className={`toggle ${sndOn ? 'on' : ''}`}
-          onClick={toggleSnd}
-        >
-          {sndOn ? '音效开' : '音效关'}
-        </button>
-        <button
-          type="button"
-          className={`toggle ${musicOn ? 'on' : ''}`}
-          onClick={() => setMusicOn((on) => !on)}
-        >
-          {musicOn ? '背景音乐开' : '背景音乐关'}
-        </button>
-        <button type="button" className="toggle catalog-toggle" onClick={() => setLibraryOpen(true)}>
-          卡牌图鉴 · {CARD_CATALOG.length.toLocaleString()}
-        </button>
-        <span className="toolbar-hint">对手为 AI，回合内自动行动，稍候片刻</span>
-      </div>
       <App key={`p0-${matchN}`} matchID={matchID} playerID="0" debug={false} />
       {libraryOpen && <CardLibrary onClose={() => setLibraryOpen(false)} />}
       <div className="version-badge">
-        v1 · 非官方 fan project · 卡牌数据来自 ygoprodeck.com，中文译名来自 ygocdb.com，远端卡图失败时回落 CSS
+        非官方同人作品 <span>·</span> 卡牌数据 YGOPRODeck <span>·</span> 中文译名 YGOCDB
       </div>
     </main>
   );

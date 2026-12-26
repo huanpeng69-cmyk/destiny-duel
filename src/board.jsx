@@ -9,7 +9,8 @@
 // - 棋盘内不做游戏逻辑判断，合法性一律问 hints.js
 
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { CARDS, ATTRIBUTES, cardArt, START_LP } from './cards.js';
+import { CARDS, ATTRIBUTES, cardArt, START_LP, MAX_NORMAL_SUMMONS } from './cards.js';
+import { Icon, Crest, Compass, Orrery, Spirit, Strike } from './arena.jsx';
 import {
   planSummon,
   spellBlocked,
@@ -54,6 +55,14 @@ function findSlotKey(root, role, ev, playerID) {
   return slot ? slot.getAttribute('data-slot') : null;
 }
 
+// 结算先于渲染。优先找本次消失或出手的卡，避免同名卡串位。
+function clashSlot(side, id, previous, current, attacking) {
+  if (!id || !previous) return null;
+  const index = previous.findIndex((e, i) => e?.card === id &&
+    (!current[i] || (attacking && !e.attacked && current[i].attacked)));
+  return index < 0 ? null : `${side}-${index}`;
+}
+
 // ---- 卡面 ----
 // 卡图来源：卡池数据里的 imageUrlSmall（ygoprodeck 缩略图，运行时按需加载）。
 // 没有本地覆盖路径 —— public/cards/ 目录当前不参与任何解析。
@@ -72,15 +81,9 @@ function CardFace({ cardId, size = 'md' }) {
       data-card={cardId}
       style={{ '--attr': attr.color, '--edge': attr.edge }}
     >
-      <div className="card-name">{card.cn}</div>
-      {/* 怪兽效果角标：让玩家一眼看出这张卡带效果（文本见悬停详情） */}
-      {card.monsterEffect && (
-        <span className={`card-effect eff-${card.monsterEffect}`}>
-          {EFFECT_LABELS[card.monsterEffect] || '效果'}
-        </span>
-      )}
+      <div className="card-name" data-long={card.cn.length > 9}>{card.cn}</div>
       <div className="card-art">
-        <span className="card-glyph">{attr.glyph}</span>
+        {isSpell ? <Compass /> : <Spirit card={card} />}
         <img
           className="card-img"
           src={cardArt(cardId)}
@@ -91,14 +94,17 @@ function CardFace({ cardId, size = 'md' }) {
           }}
         />
       </div>
+      {card.monsterEffect && (
+        <span className={`card-effect eff-${card.monsterEffect}`}>{EFFECT_LABELS[card.monsterEffect] || '效果'}</span>
+      )}
       {isSpell ? (
         <div className="card-text">{card.desc}</div>
       ) : (
         <>
-          <div className="card-stars">{'★'.repeat(card.level)}</div>
+          <div className="card-stars" aria-label={`${card.level} 星`}>★ {card.level}</div>
           <div className="card-stats">
-            <span className="stat stat-atk">攻 {card.atk}</span>
-            <span className="stat stat-def">防 {card.def}</span>
+            <span className="stat stat-atk"><Icon name="sword" /><span className="sr">攻 </span>{card.atk}</span>
+            <span className="stat stat-def"><Icon name="shield" /><span className="sr">防 </span>{card.def}</span>
           </div>
         </>
       )}
@@ -107,7 +113,7 @@ function CardFace({ cardId, size = 'md' }) {
 }
 
 function CardBack() {
-  return <div className="card-back" aria-hidden="true" />;
+  return <div className="card-back" aria-hidden="true"><Icon name="star" /></div>;
 }
 
 // ---- 悬停/聚焦时的卡牌详情（跟随鼠标） ----
@@ -117,7 +123,7 @@ function CardBack() {
 const INSPECT_OFFSET = 16; // 鼠标到浮层边缘的偏移（px）
 const INSPECT_MARGIN = 8; // 与视口边缘的最小间距（px）
 const INSPECT_MAX_W = 320;
-const INSPECT_EST_H = 150; // 预估高度，仅用于判断下方是否放得下
+const INSPECT_EST_H = 290;
 
 function CardInspect({ cardId, x, y }) {
   const card = CARDS[cardId];
@@ -149,6 +155,7 @@ function CardInspect({ cardId, x, y }) {
         <span className="card-inspect-name">{card.cn}</span>
         <span className="card-inspect-type">{isSpell ? (card.type === 'trap' ? '陷阱' : '魔法') : '怪兽'}</span>
       </div>
+      {card.monsterEffect && <strong className="inspect-effect">{EFFECT_LABELS[card.monsterEffect]}</strong>}
       <div className="card-inspect-meta">
         <span className="card-inspect-attr">{attr.glyph} {attr.label}</span>
         {isSpell ? (
@@ -166,16 +173,19 @@ function CardInspect({ cardId, x, y }) {
   );
 }
 
-// fxClass：演出层临时挂上去的类名（fx-lunge / fx-hit / fx-break），
-// 由 board 按帧序列写入，动画结束后自动清空。卡片渲染逻辑本身不变。
+// 按钮始终正对屏幕。透视只作用于内部图层，避免改变鼠标命中和测距。
 function Slot({ entry, side, index = 0, onClick, highlight, onInspect, onInspectMove, fxClass = '' }) {
   const clickable = Boolean(onClick);
+  const card = entry && CARDS[entry.card];
   return (
     <button
       type="button"
       // data-slot 是演出层的测量锚点：board 用它定位「哪一张卡要冲向哪一张」，
       // 纯呈现属性，不参与任何游戏判定。
       data-slot={`${side}-${index}`}
+      data-position={entry?.pos}
+      aria-label={!entry ? `${side === 'foe' ? '对手' : '我方'} ${index + 1} 号空位` : undefined}
+      style={{ '--energy': ATTRIBUTES[card?.attribute]?.color }}
       className={[
         'slot',
         `slot-${side}`,
@@ -194,32 +204,32 @@ function Slot({ entry, side, index = 0, onClick, highlight, onInspect, onInspect
       onFocus={entry && onInspect ? (e) => onInspect(entry.card, e) : undefined}
       onBlur={entry && onInspect ? () => onInspect(null) : undefined}
     >
-      {entry ? (
-        <>
+      <span className="socket" aria-hidden="true"><Icon name="star" /></span>
+      {entry && (
+        <React.Fragment key={entry.card}>
+          <span className="projector" aria-hidden="true"><i /><i /><i /></span>
           <CardFace cardId={entry.card} size="sm" />
           <span className={`stance ${entry.pos === 'defense' ? 'is-defense' : 'is-attack'}`}>
-            {entry.pos === 'defense' ? '守备' : '攻击'}
+            <Icon name={entry.pos === 'defense' ? 'shield' : 'sword'} />
+            <span>{entry.pos === 'defense' ? '守备' : '攻击'}</span>
           </span>
           {entry.attacked && <span className="slot-flag">已攻击</span>}
-        </>
-      ) : (
-        <span className="slot-empty">空</span>
+        </React.Fragment>
       )}
     </button>
   );
 }
 
-// ---- 生命值条 ----
+// 魔陷区生效时不改变战区高度。
 function SpellTrapRow({ entries, side }) {
   const label = side === 'foe' ? '对手魔法/陷阱区' : '我的魔法/陷阱区';
   return (
     <div className={'spell-trap-row spell-trap-' + side} aria-label={label}>
-      <span className="spell-trap-label">{label}</span>
+      <span className="spell-trap-label">魔陷区</span>
       <div className="spell-trap-slots">
         {entries.map((entry, i) => (
           <div className={'spell-trap-slot ' + (entry ? 'is-active' : '')} key={i}>
-            {entry ? <CardFace cardId={entry.card} size="zone" /> : <span>空</span>}
-            {entry && <small>效果生效中</small>}
+            {entry ? <><Icon name="star" /><span>{CARDS[entry.card].cn}</span><small>生效中</small></> : <Icon name="star" />}
           </div>
         ))}
       </div>
@@ -234,8 +244,8 @@ function LifeBar({ label, lp, side, float, hit = false }) {
   return (
     <div className={`life life-${side} ${hit ? 'is-hit' : ''}`}>
       <div className="life-head">
-        <span className="life-name">{label}</span>
-        <span className="life-num">{lp}</span>
+        <span className="life-name">{label}<small>{side === 'me' ? '你' : 'AI'}</small></span>
+        <span className="life-num"><small>LP</small> {lp}</span>
       </div>
       <div className="life-track">
         <div className="life-fill" style={{ width: `${pct}%` }} />
@@ -245,9 +255,7 @@ function LifeBar({ label, lp, side, float, hit = false }) {
   );
 }
 
-// ---- 战斗演出弹窗 ----
-// 锚定棋盘容器而非视口：容器 position:relative + overflow:hidden，
-// 弹窗 absolute 四边撑满 + flex 居中（skill 记录的定位做法）。
+// 只使用演出事件中的结果，不重新计算攻防。光轨独立于结算横幅的寿命。
 function Stage({ ev, playerID }) {
   const mine = ev.who === playerID;
 
@@ -277,32 +285,28 @@ function Stage({ ev, playerID }) {
     // 战斗强化（battleBoost）生效时，在结果旁标出实际攻击力，让数值可解释
     const boostNote = ev.boost ? ` · 攻 ${ev.boost}` : '';
     return (
-      <div className="stage-inner">
-        <div className="stage-duel">
-          <div className="stage-side">
-            <div className="stage-tag">{mine ? '我方' : '对手'}</div>
-            <CardFace cardId={ev.attacker} size="sm" />
+      <>
+        {ev.trace && <Strike trace={ev.trace} mine={mine} />}
+        <div className={`stage-inner stage-attack ${mine ? 'from-me' : 'from-foe'}`}>
+          <div className="stage-duel">
+            <div className="stage-side">
+              <Spirit card={CARDS[ev.attacker]} />
+              <b>{CARDS[ev.attacker].cn}</b>
+            </div>
+            <div className="stage-vs">VS</div>
+            <div className="stage-side">
+              {ev.target ? <><Spirit card={CARDS[ev.target]} /><b>{CARDS[ev.target].cn}</b></> : <b>直接攻击</b>}
+            </div>
           </div>
-          <div className="stage-vs">VS</div>
-          <div className="stage-side">
-            <div className="stage-tag">守方</div>
-            {ev.target ? (
-              <CardFace cardId={ev.target} size="sm" />
-            ) : (
-              <div className="card card-sm is-direct">
-                <div className="card-name">直接攻击</div>
-              </div>
-            )}
-          </div>
+          <div className={`stage-outcome ${tone}`}>{verdict}{boostNote}</div>
         </div>
-        <div className={`stage-outcome ${tone}`}>{verdict}{boostNote}</div>
-      </div>
+      </>
     );
   }
 
   return (
     <div className="stage-inner">
-      {ev.card && <CardFace cardId={ev.card} size="md" />}
+      {ev.card && <Icon name="star" />}
       <div className="stage-banner">
         <b>{mine ? '我方' : '对手'}</b> · {ev.text}
       </div>
@@ -377,6 +381,7 @@ export default function Board({ G, ctx, moves, playerID, isActive }) {
   const cancelFx = useRef(null); // 当前演出的取消器
   const overSfxDone = useRef(-1); // 终局音效记账（见 ctx.gameover 分支）
   const boardRef = useRef(null); // 测量容器
+  const previousField = useRef({ my: me.field, foe: foe.field });
 
   const say = useCallback((text) => setMsg(text), []);
   const deny = useCallback((reason) => {
@@ -468,21 +473,26 @@ export default function Board({ G, ctx, moves, playerID, isActive }) {
 
     if (ev.kind === 'attack') {
       currentFx.current = ev;
-      // 攻守双方在哪个槽位：引擎事件里没带槽位，用当前视角 + 事件里的
-      // attacker/defender 卡面反查 DOM 上的槽位，取不到就跳过冲撞动画。
-      const attackerKey = findSlotKey(boardRef.current, 'attacker', ev, playerID);
-      const defenderKey =
-        ev.target != null ? findSlotKey(boardRef.current, 'defender', ev, playerID) : null;
+      const isMe = ev.who === playerID;
+      const src = isMe ? 'my' : 'foe';
+      const dst = isMe ? 'foe' : 'my';
+      const attackerKey = clashSlot(src, ev.attacker, previousField.current[src], (isMe ? me : foe).field, true)
+        || findSlotKey(boardRef.current, 'attacker', ev, playerID);
+      const defenderKey = clashSlot(dst, ev.target, previousField.current[dst], (isMe ? foe : me).field, false)
+        || findSlotKey(boardRef.current, 'defender', ev, playerID);
       const from = rectOf(attackerKey);
-      // 直接攻击没有守方卡，就让攻击方冲向对方血条
-      const to = defenderKey
-        ? rectOf(defenderKey)
-        : rectOf(playerID === '0' ? 'foe-panel' : 'my-panel');
+      const to = rectOf(defenderKey || `${dst}-panel`);
+      const area = rectOf('arena');
       const move = translateTo(from, to);
 
       const frames = attackSequence(ev);
       // 弹窗比演出多留 600ms：先看完「卡飞过去、对面炸了」，再读「破坏 -1200」。
-      showStage(ev, ATTACK_DURATION + 600);
+      const trace = move && area ? {
+        x: from.x + from.width / 2 - area.x,
+        y: from.y + from.height / 2 - area.y,
+        dx: move.dx, dy: move.dy,
+      } : null;
+      showStage({ ...ev, trace }, ATTACK_DURATION + 600);
       playFrames(frames, (frame) => {
         if (frame.kind === 'lunge') {
           sfx.attack();
@@ -620,6 +630,9 @@ export default function Board({ G, ctx, moves, playerID, isActive }) {
       }
     });
   }, [G.fx, playerID, playFrames, rectOf]);
+
+  // 演出读完前一帧后再更新；只保留不可变的场地引用。
+  useEffect(() => { previousField.current = { my: me.field, foe: foe.field }; }, [me.field, foe.field]);
 
   // ---- 回合转场：轮到谁，从哪一侧扫光进来 ----
   const prevTurn = useRef(ctx.turn);
@@ -848,6 +861,7 @@ export default function Board({ G, ctx, moves, playerID, isActive }) {
         {/* 终局压暗：整块战场慢慢沉下去，胜/败大字砸入（CSS 见 .over）*/}
         <div className={`over ${draw ? 'is-draw' : iWon ? 'is-win' : 'is-lose'}`}>
           <div className="over-title">{draw ? '平局' : iWon ? '胜利' : '败北'}</div>
+          <Compass />
           <div className="over-reason">{reasonText}</div>
         </div>
       </div>
@@ -876,152 +890,99 @@ export default function Board({ G, ctx, moves, playerID, isActive }) {
         .join(' ')
         .trim()}
       onPointerDown={ensureUnlocked}
+      data-motion={shouldAnimate() ? 'on' : 'off'}
     >
-      {/* 回合转场：一层扫光 + 回合字，纯装饰，pointer-events: none */}
-      {turnFx && (
-        <div className="turn-sweep" key={turnFx.key} aria-hidden="true">
-          <span className="turn-sweep-label">{myTurn ? '你的回合' : '对手回合'}</span>
-        </div>
-      )}
-      {/* 对手 */}
-      <div className="pane" data-slot="foe-panel">
-        <LifeBar
-          label="对手 · 暗之决斗者"
-          lp={foe.lp}
-          side="foe"
-          float={dmgFloat[foeId]}
-          hit={foeHit}
-        />
-        <div className="counts">
-          <span>卡组 {foe.deck.length}</span>
-          <span>墓地 {foe.graveyard.length}</span>
-        </div>
-        <div className="foe-hand">
-          {Array.from({ length: foe.hand.length }).map((_, i) => (
-            <CardBack key={i} />
-          ))}
-        </div>
-      </div>
-
-      <div className="field foe-field">
-        {foe.field.map((entry, i) => (
-          <Slot
-            key={i}
-            index={i}
-            entry={entry}
-            side="foe"
-            fxClass={fxClassFor('foe', i)}
-            highlight={selectedAtk !== null}
-            onClick={selectedAtk !== null ? () => onFoeSlotClick(i) : undefined}
-            onInspect={showInspect}
-            onInspectMove={trackInspect}
-          />
-        ))}
-      </div>
-
-      <SpellTrapRow entries={foe.spellTrapZone ?? []} side="foe" />
-
-      <div className="statusbar">
-        <span className={`phase ${myTurn ? 'is-mine' : ''}`}>
-          {myTurn ? '你的回合' : '对手回合'} ·{' '}
-          {G.step === 'main' ? '主要阶段' : '战斗阶段'}
-          {myTurn && me.firstTurn ? ' · 首回合不能攻击' : ''}
-        </span>
-        <span className="status-msg">{msg}</span>
-        {/* 直击提示：只有带直击效果的怪兽能越过对方怪兽打玩家。
-            卡池里直击怪稀少（40 张牌组平均约 2 张），不提示玩家根本不知道要点谁。 */}
-        {myTurn &&
-          G.step === 'battle' &&
-          !me.firstTurn &&
-          foe.field.some(Boolean) &&
-          me.field.some((e) => e && canDirectAttack(e.card)) && (
-            <span className="status-hint">有怪兽带「直击」效果：点它 → 点「直接攻击」打玩家</span>
-          )}
-        {/* 改表示形式提示：主要阶段点自己的怪兽可在攻击⇄守备间切换。
-            该入口藏在"点场上怪兽"里，不提示玩家根本发现不了（jsdom 实测）。
-            现在不占通常召唤，所以只在真还有怪兽没改过时才提示。 */}
-        {myTurn &&
-          isActive &&
-          G.step === 'main' &&
-          me.field.some((e) => e && e.posTurn !== ctx.turn) && (
-            <span className="status-hint">点自己的怪兽可改变攻击⇄守备表示（每只怪兽每回合 1 次）</span>
-          )}
-
-        {/* 指引重开入口：首次会自动弹出，之后想再看只能从这里进。 */}
-        <button
-          type="button"
-          className="status-help"
-          onClick={() => setTutorialOpen(true)}
-          aria-label="查看玩法指引"
-        >
-          玩法
-        </button>
-      </div>
-
-      {pendingSummon && (
-        <div className="summon-choice" role="dialog" aria-label="选择表示形式">
-          <div className="summon-choice-copy">
-            <strong>
-              {pendingSummon.mode === 'special' ? `特殊召唤 ${pendingSummon.name}` : `选择 ${pendingSummon.name} 的表示形式`}
-            </strong>
-            <span>
-              {pendingSummon.mode === 'special'
-                ? pendingSummon.tributes > 0
-                  ? '没有空位：将自动送 1 只最低攻怪兽入墓腾位。'
-                  : '有空位，无需祭品。'
-                : pendingSummon.tributes > 0
-                  ? `将自动献祭 ${pendingSummon.tributes} 只场上怪兽。`
-                  : '无需祭品，可以直接召唤。'}
-            </span>
+      <section className="arena" data-slot="arena" aria-label="决斗场">
+        {turnFx && (
+          <div className="turn-sweep" key={turnFx.key} aria-hidden="true">
+            <span className="turn-sweep-label">{myTurn ? '你的回合' : '对手回合'}</span>
           </div>
-          <div className="summon-choice-actions">
-            <button type="button" className="stance-btn attack" onClick={() => confirmSummon('attack')}>
-              ⚔ 攻击表示
-              <small>正面朝上 · 可以攻击</small>
-            </button>
-            <button type="button" className="stance-btn defense" onClick={() => confirmSummon('defense')}>
-              🛡 守备表示
-              <small>横置 · 不能攻击</small>
-            </button>
-            <button type="button" className="stance-cancel" onClick={() => setPendingSummon(null)}>
-              取消
-            </button>
+        )}
+        <div className="pane" data-slot="foe-panel">
+          <Crest dark />
+          <LifeBar label="暗之决斗者" lp={foe.lp} side="foe" float={dmgFloat[foeId]} hit={foeHit} />
+          <div className="foe-hand" aria-label={`对手手牌 ${foe.hand.length} 张`}>
+            {Array.from({ length: Math.min(foe.hand.length, 7) }).map((_, i) => <CardBack key={i} />)}
+            <span>手牌 {foe.hand.length}</span>
+          </div>
+          <div className="counts">
+            <span><Icon name="deck" /><span>卡组</span><b>{foe.deck.length}</b></span>
+            <span><Icon name="grave" /><span>墓地</span><b>{foe.graveyard.length}</b></span>
           </div>
         </div>
-      )}
 
-      <div className="field my-field">
-        {me.field.map((entry, i) => (
-          <Slot
-            key={i}
-            index={i}
-            entry={entry}
-            side="my"
-            fxClass={fxClassFor('my', i)}
-            highlight={selectedAtk === i}
-            onClick={
-              isActive && G.step === 'battle'
-                ? () => onMySlotClick(i)
-                : isActive && G.step === 'main'
-                  ? () => onMySlotMainClick(i)
-                  : undefined
-            }
-            onInspect={showInspect}
-            onInspectMove={trackInspect}
-          />
-        ))}
-      </div>
-
-      <SpellTrapRow entries={me.spellTrapZone ?? []} side="me" />
-
-      <div className="pane" data-slot="my-panel">
-        <LifeBar label="你 · 光之决斗者" lp={me.lp} side="me" float={dmgFloat[playerID]} hit={meHit} />
-        <div className="counts">
-          <span>卡组 {me.deck.length}</span>
-          <span>墓地 {me.graveyard.length}</span>
+        <div className="playmat">
+          <Orrery />
+          <SpellTrapRow entries={foe.spellTrapZone ?? []} side="foe" />
+          <div className="field foe-field" aria-label="对手怪兽区">
+            {foe.field.map((entry, i) => (
+              <Slot
+                key={i} index={i} entry={entry} side="foe"
+                fxClass={fxClassFor('foe', i)}
+                highlight={selectedAtk !== null}
+                onClick={selectedAtk !== null ? () => onFoeSlotClick(i) : undefined}
+                onInspect={showInspect} onInspectMove={trackInspect}
+              />
+            ))}
+          </div>
+          <div className="meridian" aria-hidden="true"><b>VS</b></div>
+          <div className="field my-field" aria-label="我方怪兽区">
+            {me.field.map((entry, i) => (
+              <Slot
+                key={i} index={i} entry={entry} side="my"
+                fxClass={fxClassFor('my', i)}
+                highlight={selectedAtk === i}
+                onClick={
+                  isActive && G.step === 'battle'
+                    ? () => onMySlotClick(i)
+                    : isActive && G.step === 'main'
+                      ? () => onMySlotMainClick(i)
+                      : undefined
+                }
+                onInspect={showInspect} onInspectMove={trackInspect}
+              />
+            ))}
+          </div>
+          <SpellTrapRow entries={me.spellTrapZone ?? []} side="me" />
         </div>
-      </div>
 
+        <div className="pane" data-slot="my-panel">
+          <Crest />
+          <LifeBar label="光之决斗者" lp={me.lp} side="me" float={dmgFloat[playerID]} hit={meHit} />
+          <div className="quota" aria-label="本回合召唤次数">
+            <span data-used={me.normalSummons >= MAX_NORMAL_SUMMONS}>通常召唤 <b>{MAX_NORMAL_SUMMONS - me.normalSummons}/{MAX_NORMAL_SUMMONS}</b></span>
+            <span data-used={me.specialSummonUsed}>特殊召唤 <b>{me.specialSummonUsed ? '0' : '1'}/1</b></span>
+          </div>
+          <div className="counts">
+            <span><Icon name="deck" /><span>卡组</span><b>{me.deck.length}</b></span>
+            <span><Icon name="grave" /><span>墓地</span><b>{me.graveyard.length}</b></span>
+          </div>
+        </div>
+        {popup && <div className="stage" key={popup.id}><Stage ev={popup} playerID={playerID} /></div>}
+      </section>
+
+      <section className="command" aria-label="回合操作" data-side={myTurn ? 'my' : 'foe'} data-first={me.firstTurn}>
+        <div className="statusbar">
+          <div className="turn"><span>TURN</span> {String(ctx.turn).padStart(2, '0')}</div>
+          <div className={`phase ${myTurn ? 'is-mine' : ''}`}>
+            <strong>{myTurn ? '你的回合' : '对手回合'}</strong>
+            <span>{G.step === 'main' ? '主要阶段' : '战斗阶段'}</span>
+          </div>
+          <div className="status-copy" role="status">
+            <span className="status-msg">{myTurn ? msg : '对手正在行动…'}</span>
+            {myTurn && me.firstTurn && <span className="status-hint">首回合不能攻击</span>}
+            {myTurn && G.step === 'battle' && !me.firstTurn && foe.field.some(Boolean) &&
+              me.field.some((e) => e && canDirectAttack(e.card)) && (
+                <span className="status-hint">选择「直击」怪兽后可直接攻击对手</span>
+              )}
+            {myTurn && isActive && G.step === 'main' && me.field.some((e) => e && e.posTurn !== ctx.turn) && (
+              <span className="status-hint">点己方怪兽切换攻守，每回合 1 次</span>
+            )}
+          </div>
+          <button type="button" className="status-help" onClick={() => setTutorialOpen(true)} aria-label="查看玩法指引">
+            <Icon name="help" /> 玩法
+          </button>
+        </div>
       <div className="actions">
         {G.step === 'main' && (
           <button
@@ -1030,7 +991,7 @@ export default function Board({ G, ctx, moves, playerID, isActive }) {
             onClick={onToBattle}
             disabled={!isActive}
           >
-            进入战斗阶段
+            <Icon name="battle" />进入战斗阶段
           </button>
         )}
         {canDirect && (
@@ -1061,7 +1022,7 @@ export default function Board({ G, ctx, moves, playerID, isActive }) {
               say(`${name} 直接攻击，伤害 ${atk}。`);
             }}
           >
-            直接攻击
+            <Icon name="aim" />直接攻击
           </button>
         )}
         <button
@@ -1070,11 +1031,18 @@ export default function Board({ G, ctx, moves, playerID, isActive }) {
           onClick={onEndTurn}
           disabled={!isActive}
         >
-          {myTurn && me.firstTurn ? '出完牌，结束回合' : '结束回合'}
+          <Icon name="next" />结束回合
         </button>
       </div>
+      </section>
+
+      <section className="hand-panel" aria-label="我的手牌">
+        <div className="panel-title"><Icon name="hand" />我的手牌 <b>{me.hand.length}</b>
+          <small>{!myTurn ? '等待对手结束回合' : G.step === 'main' ? '点击召唤或发动效果' : '战斗阶段不能出牌'}</small>
+        </div>
 
       <div className="my-hand">
+        {!me.hand.length && <span className="empty-note">暂无手牌</span>}
         {me.hand.map((cardId, i) => (
           <button
             key={`${cardId}-${i}`}
@@ -1092,6 +1060,28 @@ export default function Board({ G, ctx, moves, playerID, isActive }) {
           </button>
         ))}
       </div>
+      </section>
+
+      <div className="choice-stack">
+        {pendingSummon && (
+          <div className="summon-choice" role="dialog" aria-label="选择表示形式">
+            <div className="summon-choice-copy">
+              <strong>{pendingSummon.mode === 'special' ? '特殊召唤' : '通常召唤'} · {pendingSummon.name}</strong>
+              <span>{pendingSummon.mode === 'special'
+                ? pendingSummon.tributes > 0 ? '没有空位：将自动送 1 只最低攻怪兽入墓腾位。' : '有空位，无需祭品。'
+                : pendingSummon.tributes > 0 ? `将自动献祭 ${pendingSummon.tributes} 只场上怪兽。` : '无需祭品，可以直接召唤。'}</span>
+            </div>
+            <div className="summon-choice-actions">
+              <button type="button" className="stance-btn attack" onClick={() => confirmSummon('attack')}>
+                <Icon name="sword" />攻击表示
+              </button>
+              <button type="button" className="stance-btn defense" onClick={() => confirmSummon('defense')}>
+                <Icon name="shield" />守备表示
+              </button>
+              <button type="button" className="stance-cancel" onClick={() => setPendingSummon(null)}>取消</button>
+            </div>
+          </div>
+        )}
 
       {pendingGrave && (
         <div className="summon-choice" role="dialog" aria-label="选择复活表示形式">
@@ -1101,12 +1091,10 @@ export default function Board({ G, ctx, moves, playerID, isActive }) {
           </div>
           <div className="summon-choice-actions">
             <button type="button" className="stance-btn attack" onClick={() => confirmGraveSummon('attack')}>
-              ⚔ 攻击表示
-              <small>正面朝上 · 可以攻击</small>
+              <Icon name="sword" />攻击表示
             </button>
             <button type="button" className="stance-btn defense" onClick={() => confirmGraveSummon('defense')}>
-              🛡 守备表示
-              <small>横置 · 不能攻击</small>
+              <Icon name="shield" />守备表示
             </button>
             <button type="button" className="stance-cancel" onClick={() => setPendingGrave(null)}>
               取消
@@ -1114,9 +1102,14 @@ export default function Board({ G, ctx, moves, playerID, isActive }) {
           </div>
         </div>
       )}
+      </div>
 
-      <div className="graveyard-strip" aria-label="墓地（可复活）">
-        <span className="graveyard-label">墓地·可复活</span>
+      <section className="grave-panel">
+        <div className="panel-title"><Icon name="grave" />墓地 <b>{me.graveyard.length}</b><small>可复活</small></div>
+        <div className="graveyard-strip" aria-label="墓地（可复活）">
+        {!me.graveyard.some(id => CARDS[id]?.canSpecialSummon) && (
+          <div className="empty-note"><Icon name="grave" />暂无可复活的怪兽</div>
+        )}
         {me.graveyard
           .map((id, i) => ({ id, i, card: CARDS[id] }))
           .filter((x) => x.card?.canSpecialSummon)
@@ -1137,9 +1130,10 @@ export default function Board({ G, ctx, moves, playerID, isActive }) {
             </button>
           ))}
       </div>
+      </section>
 
       <div className="logpanel">
-        <div className="log-head">实时战报</div>
+        <div className="panel-title log-head"><Icon name="log" />实时战报</div>
         <ol className="log-list">
           {[...(G.log || [])].reverse().map((e, i) => (
             <li
@@ -1157,11 +1151,6 @@ export default function Board({ G, ctx, moves, playerID, isActive }) {
 
       {inspect && <CardInspect cardId={inspect.id} x={inspect.x} y={inspect.y} />}
 
-      {popup && (
-        <div className="stage">
-          <Stage ev={popup} playerID={playerID} />
-        </div>
-      )}
 
       {/* 新手指引：首次进入对局自动弹出（判定见 tutorial.js），读完/跳过都记「看过」。 */}
       {tutorialOpen && <Tutorial state={tutorialState} onFinish={closeTutorial} />}
